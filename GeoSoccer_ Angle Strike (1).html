@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GeoSoccer: Angle Strike</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: night match under floodlights, broadcast scoreboard energy, but a teacher's tool underneath
+   IDEA: every touch of the ball is an angle; the protractor lives on the pitch
+   PICTURE: the pitch itself, top-down, goal at the top, crimson home kit vs navy defenders
+   COLOUR and TYPE: deep pitch green, crimson accent, gold for "your angle"; Barlow Condensed scoreboard + Barlow
+   LAYOUT: scoreboard bar, the pitch as the hero, aim console under it; overlays for kickoff and full-time */
+:root{color-scheme:dark;--bg:#061209;--panel:#0c2215;--panel2:#123020;--ink:#f1f5ee;--mute:#a9bfae;--line:rgba(255,255,255,.13);--crimson:#e0283f;--gold:#ffd23f;--good:#5ee08a;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:radial-gradient(120% 80% at 50% 0%,#0f2e1b 0%,var(--bg) 60%);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{height:100dvh;display:flex;flex-direction:column;gap:6px;padding:6px max(1vw,6px);max-width:1800px;margin:0 auto}
+.hud{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(180deg,#10291a,#0a1c11);border:1px solid var(--line);border-radius:10px;padding:3px 6px 3px 12px}
+.brand{font:800 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.01em;white-space:nowrap}
+.brand small{font:500 12px Barlow,sans-serif;color:var(--mute);margin-left:6px}
+.brand span{color:var(--crimson)}
+.board{display:flex;gap:4px;flex:1;flex-wrap:wrap;justify-content:center}
+.chip{display:flex;align-items:baseline;justify-content:center;gap:6px;background:#06140b;border:1px solid var(--line);border-radius:7px;padding:2px 10px}
+.chip small{font-size:12px;color:var(--mute)}
+.chip b{font:700 18px/1.2 "Barlow Condensed",sans-serif;white-space:nowrap}
+.chip.score b{color:var(--gold)}
+#hLives{color:var(--crimson);letter-spacing:2px}
+.tools{display:flex;gap:6px}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:34px;font-weight:600;font-size:14px}
+.ghost:hover{background:rgba(255,255,255,.07)}
+</style>
+<div class="app">
+<header class="hud">
+  <div class="brand">Geo<span>Soccer</span><small>by Rajat</small></div>
+  <div class="board">
+    <div class="chip"><small>Player</small><b id="hName">-</b></div>
+    <div class="chip score"><small>Score</small><b id="hScore">0</b></div>
+    <div class="chip"><small>Streak</small><b id="hStreak">0</b></div>
+    <div class="chip"><small>Lives</small><b id="hLives">●●●</b></div>
+    <div class="chip"><small>Level</small><b id="hLevel">1</b></div>
+    <div class="chip"><small>Tier</small><b id="hDiff">Rookie</b></div>
+  </div>
+  <div class="tools">
+    <button class="ghost" id="mute" aria-pressed="false">Sound on</button>
+    <button class="ghost" id="quit">Menu</button>
+  </div>
+</header>
+
+<style>
+.wrap{flex:1;min-height:0;container-type:size;display:grid;place-items:center}
+.stage{position:relative;width:min(100cqw,100cqh * 1.5152);aspect-ratio:1000/660;border-radius:12px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+</style>
+<div class="wrap"><div class="stage" id="stage"><canvas id="cv" aria-label="Football pitch. The ball sits at the vertex of the angle you must measure."></canvas></div></div>
+
+<style>
+.controls{flex:none;width:100%;display:flex;align-items:center;gap:14px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.controls .phase{flex:1}
+.controls .aim{margin-top:0;flex:0 0 min(560px,52%)}
+@media (max-width:900px){.controls{flex-direction:column;align-items:stretch;gap:6px}.controls .aim{flex:none}}
+.phase{display:flex;align-items:center;gap:10px;min-height:30px;flex-wrap:wrap}
+.tag{font:800 15px/1 "Barlow Condensed",sans-serif;letter-spacing:.04em;background:var(--crimson);color:#fff;padding:6px 10px;border-radius:6px}
+.tag.shoot{background:var(--gold);color:#1a1200}
+.tag.res{background:#2a3e31}
+#status{font-size:15px}
+#status b{font-weight:600}
+#status .ok{color:var(--good)}#status .no{color:var(--bad)}
+.aim{display:flex;align-items:center;gap:8px}
+.step{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1a10;font:700 22px/1 "Barlow Condensed",sans-serif}
+.step:hover{background:#143222}
+input[type=range]{flex:1;height:44px;accent-color:var(--gold);background:transparent}
+.num{display:flex;align-items:center;background:#06140b;border:1px solid var(--line);border-radius:10px;padding:0 10px 0 4px;height:44px}
+.num input::-webkit-inner-spin-button,.num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.num input{-moz-appearance:textfield;width:62px;border:0;background:transparent;font:700 24px/1 "Barlow Condensed",sans-serif;text-align:right;color:var(--gold)}
+.num input:focus{outline:none}
+.num:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.num span{font:700 22px "Barlow Condensed",sans-serif;color:var(--gold)}
+.kick{min-width:118px;height:48px;border:0;border-radius:10px;background:linear-gradient(180deg,#f0394f,#b81a2e);color:#fff;font:800 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.04em;box-shadow:0 4px 0 #6d0d19,0 8px 18px rgba(224,40,63,.35);transition:transform .08s}
+.kick:active{transform:translateY(3px);box-shadow:0 1px 0 #6d0d19}
+.kick:disabled{filter:grayscale(.7) brightness(.7);cursor:default}
+.hint{margin:6px 0 0;color:var(--mute);font-size:13px}
+.hint kbd{font:600 12px Barlow;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#06140b}
+.credit{text-align:center;color:#6e8a76;font-size:13px;margin:0}
+@media (max-width:600px){
+  .aim{flex-wrap:wrap}.aim input[type=range]{flex-basis:100%;order:-1}
+  .kick{flex:1}.brand{font-size:22px;flex:1}.board{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.chip{min-width:0;padding:2px 6px}.chip b{font-size:17px}.hud{gap:6px}.ghost{padding:0 10px}
+  .app{height:auto;min-height:100dvh}.wrap{flex:none;container-type:normal;display:block}.stage{width:100%}.brand small{display:none}
+}
+</style>
+<footer class="controls">
+  <div class="phase"><span id="tag" class="tag">PASS</span><span id="status">Find the angle to your teammate.</span></div>
+  <div class="aim">
+    <button class="step" id="dec" aria-label="Decrease angle by 1 degree">−</button>
+    <input type="range" id="rng" min="0" max="180" step="1" value="90" aria-label="Kick angle">
+    <button class="step" id="inc" aria-label="Increase angle by 1 degree">+</button>
+    <label class="num" title="Kick angle in degrees"><input id="num" type="number" min="0" max="180" step="1" value="90" inputmode="numeric" aria-label="Kick angle in degrees"><span>°</span></label>
+    <button class="kick" id="kick">KICK</button>
+  </div>
+</footer>
+</div>
+
+<style>
+.overlay{position:fixed;inset:0;z-index:10;overflow:auto;display:grid;place-items:center;padding:20px 14px;background:rgba(3,12,7,.72);backdrop-filter:blur(5px)}
+.overlay[hidden]{display:none}
+.card{width:min(100%,640px);background:linear-gradient(180deg,#123220,#0a1d12);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:clamp(18px,4vw,32px);box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.card h1{font:800 clamp(40px,8vw,58px)/1 "Barlow Condensed",sans-serif;margin:0}
+.card h1 span{color:var(--crimson)}
+.card .sub{font:700 20px/1.2 "Barlow Condensed",sans-serif;color:var(--gold);margin:4px 0 6px}
+.card p{margin:6px 0;color:#d3e0d6}
+.field{margin-top:16px}
+.field>label,.field>.lbl{display:block;font-weight:600;font-size:14px;margin-bottom:6px;color:var(--mute)}
+.txt{width:100%;height:48px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:#06140b;padding:0 14px;font-size:18px}
+.err{color:var(--bad);font-size:14px;min-height:20px;margin:4px 0 0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opt{position:relative;display:block;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:10px 12px;background:#081a0f;cursor:pointer}
+.opt input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.opt b{font:700 19px/1.1 "Barlow Condensed",sans-serif;display:block}
+.opt small{color:var(--mute);font-size:13px;display:block;line-height:1.35}
+.opt:has(input:checked){border-color:var(--gold);background:#1c2c12;box-shadow:inset 0 0 0 1px var(--gold)}
+.opt:has(input:focus-visible){outline:3px solid var(--gold);outline-offset:2px}
+.go{width:100%;margin-top:18px;height:56px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0394f,#b81a2e);color:#fff;font:800 26px/1 "Barlow Condensed",sans-serif;letter-spacing:.05em;box-shadow:0 5px 0 #6d0d19}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #6d0d19}
+.best{color:var(--mute);font-size:14px;text-align:center;margin-top:10px}
+.best kbd{font:600 12px Barlow,sans-serif;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#06140b}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.stat{background:#06140b;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.stat b{display:block;font:800 28px/1.1 "Barlow Condensed",sans-serif}
+.stat small{color:var(--mute);font-size:12px}
+.bars{display:grid;gap:8px;margin:8px 0}
+.bar{display:grid;grid-template-columns:7.5em 1fr 4.5em;gap:8px;align-items:center;font-size:14px}
+.bar i{display:block;height:12px;border-radius:6px;background:#06140b;overflow:hidden}
+.bar i u{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--crimson))}
+.bar span:last-child{text-align:right;white-space:nowrap}
+.insight{background:#081a0f;border-left:3px solid var(--gold);border-radius:6px;padding:8px 12px;margin:10px 0;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:600}
+.y{color:var(--good)}.n{color:var(--bad)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row2 .go{margin-top:14px}
+.go.alt{background:#1f3a29;box-shadow:0 5px 0 #0b1a10}
+.newbest{display:inline-block;background:var(--gold);color:#1a1200;font:800 15px "Barlow Condensed",sans-serif;padding:3px 10px;border-radius:6px;margin-left:8px;vertical-align:middle}
+h3{font:700 20px "Barlow Condensed",sans-serif;margin:16px 0 4px}
+@media (max-width:520px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.opts{grid-template-columns:1fr}.hide-sm{display:none}}
+</style>
+<section class="overlay" id="menu" aria-labelledby="mTitle">
+  <form class="card" id="menuForm" novalidate>
+    <h1 id="mTitle">Geo<span>Soccer</span></h1>
+    <div class="sub">Angle Strike</div>
+    <p>Every pass is an angle problem. Measure the angle to your teammate, then the angle to the gap in the goal. Get it right and you score.</p>
+    <div class="field">
+      <label for="pname">Your name</label>
+      <input class="txt" id="pname" maxlength="20" autocomplete="off" placeholder="e.g. Ron">
+      <p class="err" id="nameErr" role="alert"></p>
+    </div>
+    <div class="field">
+      <span class="lbl">Mode</span>
+      <div class="seg">
+        <label class="opt"><input type="radio" name="mode" value="match" checked><b>Match</b><small>3 lives. More defenders each goal.</small></label>
+        <label class="opt"><input type="radio" name="mode" value="training"><b>Training</b><small>No lives. Good for class demos.</small></label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl">Difficulty</span>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="diff" value="rookie" checked><b>Rookie · ±10°</b><small>Full protractor marked every 10°.</small></label>
+        <label class="opt"><input type="radio" name="diff" value="pro"><b>Pro · ±6°</b><small>Protractor labelled every 30°.</small></label>
+        <label class="opt"><input type="radio" name="diff" value="world"><b>World Class · ±4°</b><small>Only the 0°, 90° and 180° marks.</small></label>
+        <label class="opt"><input type="radio" name="diff" value="legend"><b>Legend · ±2.5°</b><small>No protractor. Pure estimation.</small></label>
+      </div>
+    </div>
+    <p class="best">Angles run anticlockwise: 0° points right, 90° straight at goal, 180° left. <kbd>↑</kbd><kbd>↓</kbd> nudge 1° (<kbd>Shift</kbd> = 10°), <kbd>Enter</kbd> kicks.</p>
+    <button class="go" type="submit">KICK OFF</button>
+    <div class="best" id="bestLine"></div>
+    <div class="best">© <span id="yr"></span> GeoSoccer by Rajat</div>
+  </form>
+</section>
+<section class="overlay" id="over" hidden aria-live="polite"><div class="card" id="overCard"></div></section>
+
+<script>
+{
+const W=1000,H=660,GY=70,GL=410,GR=590,NB=30,PL=30,PR=970,DR=15,BR=7;
+const DIFFS={
+  rookie:{name:'Rookie',tol:10,ticks:5,labels:10,aim:true},
+  pro:{name:'Pro',tol:6,ticks:10,labels:30,aim:true},
+  world:{name:'World Class',tol:4,ticks:90,labels:90,aim:false},
+  legend:{name:'Legend',tol:2.5,ticks:0,labels:0,aim:false}
+};
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+const rng=$('rng'),num=$('num'),kickBtn=$('kick');
+const rad=d=>d*Math.PI/180;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const dir=a=>({x:Math.cos(rad(a)),y:-Math.sin(rad(a))});
+const angTo=(a,b)=>(Math.atan2(a.y-b.y,b.x-a.x)*180/Math.PI+360)%360;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mk=(x,y)=>({x,y,tx:x,ty:y,face:-Math.PI/2,dive:0});
+const cls=a=>a<90?'acute':a>90?'obtuse':'right';
+function segDist(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((p.x-a.x)*dx+(p.y-a.y)*dy)/l:0;t=clamp(t,0,1);return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)}
+
+const S={phase:'menu',mode:'match',diff:'rookie',name:'',score:0,lives:3,level:1,streak:0,bestStreak:0,goals:0,log:[],
+  angle:90,V:{x:500,y:590},A:mk(500,605),T:mk(500,300),defs:[],keeper:mk(500,GY+16),ball:{x:500,y:590,h:0,spin:0,trail:[]},
+  Tspot:{x:500,y:300},passAng:90,passD:300,target:null,shotAng:90,flight:null,reveal:null,pops:[],parts:[],shake:0,ripple:null,
+  advanceAt:0,next:null,muted:false,now:0,kickT:0};
+let scale=1,dpr=1;
+
+/* ---------- audio (synthesised, no files) ---------- */
+let AC=null,noiseBuf=null;
+function audio(){try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();const n=AC.sampleRate*2;noiseBuf=AC.createBuffer(1,n,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}if(AC.state==='suspended')AC.resume()}catch(e){AC=null}}
+function env(g,t,a,peak,dec){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+dec)}
+function noise(t,dur,type,freq,peak,a=.01,q=1){const s=AC.createBufferSource();s.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;const g=AC.createGain();env(g,t,a,peak,dur);s.connect(f).connect(g).connect(AC.destination);s.start(t);s.stop(t+a+dur+.05);return f}
+function tone(t,type,f0,f1,dur,peak){const o=AC.createOscillator();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);const g=AC.createGain();env(g,t,.005,peak,dur);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+dur+.05);return o}
+const sfx={
+  kick(){if(!AC||S.muted)return;const t=AC.currentTime;tone(t,'sine',160,45,.16,.7);noise(t,.05,'highpass',1400,.35)},
+  whistle(){if(!AC||S.muted)return;const t=AC.currentTime;[0,.32].forEach((o,i)=>{const osc=tone(t+o,'sine',2950,2850,i?.42:.18,.12);const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=32;lg.gain.value=90;l.connect(lg).connect(osc.frequency);l.start(t+o);l.stop(t+o+.5)})},
+  cheer(){if(!AC||S.muted)return;const t=AC.currentTime;noise(t,2.2,'bandpass',1100,.32,.35,.6);noise(t+.1,1.8,'bandpass',600,.22,.3,.8);[523,659,784].forEach((f,i)=>tone(t+i*.09,'triangle',f,f,.35,.08))},
+  groan(){if(!AC||S.muted)return;const t=AC.currentTime;noise(t,1.1,'lowpass',420,.28,.15);tone(t,'triangle',240,120,.7,.1)},
+  ping(){if(!AC||S.muted)return;const t=AC.currentTime;tone(t,'triangle',880,880,.12,.12);tone(t+.08,'triangle',1320,1320,.18,.1)}
+};
+
+/* ---------- pitch art, cached ---------- */
+const pitch=document.createElement('canvas');pitch.width=W*2;pitch.height=H*2;
+function paint(){
+  const g=pitch.getContext('2d');g.setTransform(2,0,0,2,0,0);
+  g.fillStyle='#145f2b';g.fillRect(0,0,W,H);
+  for(let y=24,i=0;y<H;y+=58,i++){g.fillStyle=i%2?'#1b8039':'#1f8c3f';g.fillRect(0,y,W,58)}
+  g.fillStyle='rgba(8,50,20,.55)';g.fillRect(0,24,PL-6,H);g.fillRect(PR+6,24,W,H);
+  for(let i=0;i<3200;i++){g.fillStyle=Math.random()<.5?'rgba(255,255,255,.035)':'rgba(0,0,0,.05)';g.fillRect(Math.random()*W,24+Math.random()*H,1.5,3)}
+  g.fillStyle='#08170d';g.fillRect(0,0,W,24);
+  const ad=g.createLinearGradient(0,4,0,22);ad.addColorStop(0,'#1a2a1f');ad.addColorStop(1,'#0c1811');g.fillStyle=ad;g.fillRect(0,4,W,18);
+  g.font='700 12px "Barlow Condensed",sans-serif';g.fillStyle='rgba(255,210,63,.55)';g.textBaseline='middle';
+  for(let x=8;x<W;x+=190)g.fillText('MEASURE  ·  AIM  ·  SCORE  ·',x,13.5);
+  for(let i=0;i<260;i++){g.fillStyle=`hsla(${[350,0,45,210][i%4]},60%,${40+Math.random()*30}%,.5)`;g.fillRect(Math.random()*W,Math.random()*3,2,2)}
+  g.strokeStyle='rgba(255,255,255,.88)';g.lineWidth=3;g.fillStyle='rgba(255,255,255,.9)';
+  g.strokeRect(PL,GY,PR-PL,H);
+  g.beginPath();g.moveTo(PL,640);g.lineTo(PR,640);g.stroke();
+  g.beginPath();g.arc(500,640,90,Math.PI,Math.PI*2);g.stroke();
+  g.strokeRect(280,GY,440,165);g.strokeRect(400,GY,200,55);
+  g.beginPath();g.arc(500,GY+112,3.5,0,7);g.fill();
+  const th=Math.asin(53/92);g.beginPath();g.arc(500,GY+112,92,th,Math.PI-th);g.stroke();
+  g.beginPath();g.arc(PL,GY,14,0,Math.PI/2);g.stroke();g.beginPath();g.arc(PR,GY,14,Math.PI/2,Math.PI);g.stroke();
+  const v=g.createRadialGradient(500,360,180,500,360,720);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,10,4,.55)');g.fillStyle=v;g.fillRect(0,0,W,H);
+  [[0,0],[W,0]].forEach(([x,y])=>{const f=g.createRadialGradient(x,y,0,x,y,520);f.addColorStop(0,'rgba(255,255,230,.13)');f.addColorStop(1,'rgba(255,255,230,0)');g.fillStyle=f;g.fillRect(0,0,W,H)});
+}
+paint();if(document.fonts)document.fonts.ready.then(paint);
+
+/* ---------- attack generation ---------- */
+function placeDefs(A,T,ang,d,tol){
+  const n=S.mode==='training'?3:Math.min(2+Math.floor((S.level-1)/2),6);const u=dir(ang),list=[],tt=Math.tan(rad(tol));
+  if(n>0)for(let k=0;k<60;k++){
+    const along=rnd(.38,.7)*d,s=Math.random()<.5?-1:1,o=along*tt+DR+BR+3;
+    const P={x:A.x+u.x*along-u.y*s*o,y:A.y+u.y*along+u.x*s*o};
+    if(P.x>50&&P.x<950&&P.y>150&&P.y<610&&dist(P,T)>60&&dist(P,A)>55){list.push(P);break}
+  }
+  const goalC={x:500,y:GY};
+  for(let k=0;k<400&&list.length<n;k++){
+    const P={x:rnd(60,940),y:rnd(150,A.y-50)};
+    if(dist(P,A)<70||dist(P,T)<70||list.some(q=>dist(q,P)<58))continue;
+    const px=P.x-A.x,py=P.y-A.y,t=px*u.x+py*u.y,perp=Math.abs(px*u.y-py*u.x);
+    if(t>-20&&t<d+30&&perp<Math.max(0,t)*tt+DR+BR+8)continue;
+    if(segDist(P,T,goalC)<100)continue;
+    list.push(P);
+  }
+  return list;
+}
+function genAttack(){
+  const tol=DIFFS[S.diff].tol;
+  for(let k=0;k<800;k++){
+    const A={x:rnd(230,770),y:rnd(565,598)},ang=Math.round(rnd(18,162)),d=rnd(220,400),u=dir(ang);
+    const T={x:A.x+u.x*d,y:A.y+u.y*d};
+    if(T.x<90||T.x>910||T.y<185||T.y>400)continue;
+    return {A,T,ang,d,defs:placeDefs(A,T,ang,d,tol)};
+  }
+  const A={x:500,y:590},u=dir(70);return {A,T:{x:A.x+u.x*300,y:A.y+u.y*300},ang:70,d:300,defs:[]};
+}
+function behind(e,V,a){const u=dir(a);e.tx=V.x-u.x*15;e.ty=V.y-u.y*15}
+
+function startAttack(instant){
+  const g=genAttack();
+  S.V={...g.A};S.Tspot=g.T;S.passAng=g.ang;S.passD=g.d;S.target=null;S.reveal=null;S.flight=null;
+  behind(S.A,S.V,90);S.T.tx=g.T.x;S.T.ty=g.T.y;
+  const old=S.defs;S.defs=g.defs.map((p,i)=>{const e=old[i]||mk(p.x<500?-30:1030,p.y);e.tx=p.x;e.ty=p.y;return e});
+  Object.assign(S.keeper,{tx:500,ty:GY+16,home:500,dive:0});
+  if(instant){[S.A,S.T,S.keeper,...S.defs].forEach(e=>{e.x=e.tx;e.y=e.ty});S.ball.x=S.V.x;S.ball.y=S.V.y}
+  S.ball.h=0;S.ball.trail=[];
+  S.phase=S.phase==='menu'?'menu':'aim-pass';S.carrier=S.A;
+  setAngle(90);
+  if(S.phase!=='menu'){sfx.whistle();setStatus('PASS','','Find the angle from the ball to No. 9, measured anticlockwise from 0°.');}
+  controlsOn(S.phase==='aim-pass');hud();
+}
+function startShot(){
+  S.V={x:S.ball.x,y:S.ball.y};S.carrier=S.T;S.reveal=null;
+  let side=Math.random()<.5?'L':'R',x,ang;
+  for(let k=0;k<2;k++){
+    const ideal={x:side==='L'?GL+40:GR-40,y:GY};ang=Math.round(angTo(S.V,ideal));
+    const s=Math.sin(rad(ang));x=S.V.x+Math.cos(rad(ang))*(S.V.y-GY)/s;
+    if(x>GL+14&&x<GR-14)break;side=side==='L'?'R':'L';
+  }
+  S.target={x,y:GY};S.shotAng=ang;
+  const home=side==='L'?GR-46:GL+46;Object.assign(S.keeper,{home,tx:home,ty:GY+16,dive:0});
+  behind(S.T,S.V,90);
+  S.phase='aim-shot';setAngle(90);
+  setStatus('SHOOT','shoot','The keeper has left a gap. Find the angle from the ball to the glowing target.');
+  controlsOn(true);hud();
+}
+
+/* ---------- kicking ---------- */
+function hitDefender(V,u,L){let best=null;for(const D of S.defs){const px=D.tx-V.x,py=D.ty-V.y,t=px*u.x+py*u.y;if(t<0||t>L+12)continue;const perp=Math.abs(px*u.y-py*u.x),r=DR+BR;if(perp<r){const th=Math.max(0,t-Math.sqrt(r*r-perp*perp));if(!best||th<best.t)best={t:th,D}}}return best}
+function fly(to,hmax,speedK,done){const from={x:S.ball.x,y:S.ball.y},d=dist(from,to);S.flight={from,to,t0:S.now,dur:(260+d*1.15)*speedK,hmax,done};S.ball.trail=[]}
+
+function kick(){
+  if(S.phase!=='aim-pass'&&S.phase!=='aim-shot')return;
+  const v=Math.round(parseFloat(num.value));
+  if(!Number.isFinite(v)||v<0||v>180){setStatus(S.phase==='aim-shot'?'SHOOT':'PASS',S.phase==='aim-shot'?'shoot':'','<span class="no">Enter an angle from 0° to 180°.</span>');num.focus();return}
+  audio();setAngle(v);
+  const tol=DIFFS[S.diff].tol,shot=S.phase==='aim-shot',trueA=shot?S.shotAng:S.passAng,err=Math.abs(v-trueA),u=dir(v),V=S.V,c=S.carrier;
+  behind(c,V,v);c.x=V.x-u.x*10;c.y=V.y-u.y*10;S.kickT=S.now;
+  sfx.kick();S.phase='flight';controlsOn(false);
+  if(!shot){
+    const d=S.passD,hit=hitDefender(V,u,d);let out,end;
+    if(err<=tol&&!hit){out='complete';end={x:V.x+u.x*d,y:V.y+u.y*d};S.T.tx=end.x-u.x*12;S.T.ty=end.y-u.y*12}
+    else if(hit){out='intercept';end={x:V.x+u.x*hit.t,y:V.y+u.y*hit.t};hit.D.tx=end.x+u.x*10;hit.D.ty=end.y+u.y*10}
+    else{out='loose';const L=d+110;end={x:clamp(V.x+u.x*L,12,988),y:clamp(V.y+u.y*L,30,648)};S.T.tx+=(end.x-S.T.tx)*.35;S.T.ty+=(end.y-S.T.ty)*.35}
+    fly(end,Math.min(34,dist(V,end)*.09),1,()=>resolve('pass',v,trueA,err,out==='complete',out));
+  }else{
+    const s=Math.sin(rad(v)),k=S.keeper;
+    const xHit=s>.02?V.x+Math.cos(rad(v))*(V.y-GY)/s:(v<90?9999:-9999);
+    let out,end;
+    if(err<=tol){out='goal';const t=(V.y-(GY-20))/s;end={x:V.x+u.x*t,y:GY-20};k.tx=k.x+(xHit-k.x)*.45;k.dive=Math.sign(xHit-k.x)}
+    else if(xHit>GL+4&&xHit<GR-4){out='saved';end={x:xHit,y:GY+8};k.tx=xHit;k.ty=GY+12;k.dive=Math.sign(xHit-k.x)}
+    else{out='wide';const t=s>.02?(V.y-10)/s:600;end={x:clamp(V.x+u.x*t,6,994),y:clamp(V.y+u.y*t,10,650)}}
+    fly(end,12,.75,()=>resolve('shot',v,trueA,err,out==='goal',out));
+  }
+}
+const LABEL={complete:'Pass complete',intercept:'Intercepted!',loose:'Missed the pass',goal:'GOAL!',saved:'Saved!',wide:'Wide!'};
+function resolve(kind,v,trueA,err,ok,out){
+  const cfg=DIFFS[S.diff],now=S.now;
+  S.log.push({kind,v,trueA,err,ok,out});
+  S.reveal={V:{...S.V},v,trueA,ok,kind,t:now,tgt:kind==='pass'?S.Tspot:S.target};
+  const bx=S.ball.x,by=S.ball.y;
+  if(ok){
+    S.streak++;S.bestStreak=Math.max(S.bestStreak,S.streak);
+    const mult=1+Math.min(S.streak-1,8)*.25,perfect=err<=.5;
+    const pts=Math.round(((kind==='pass'?100:200)+Math.round(100*Math.max(0,1-err/cfg.tol))+(perfect?100:0))*mult);
+    S.score+=pts;const px=kind==='shot'?500:bx,py=kind==='shot'?390:by-30;pop('+'+pts,px,py,'#ffd23f',28);
+    if(perfect)pop('PERFECT ANGLE',px,py+(kind==='shot'?40:-32),'#ffffff',22);
+    if(kind==='pass'){sfx.ping();queue(1700,startShot)}
+    else{sfx.cheer();S.goals++;S.level++;S.shake=14;S.ripple={x:bx,t:now};confetti(bx,GY);pop('GOAL!',500,300,'#ffd23f',84);queue(2300,()=>startAttack(false))}
+  }else{
+    S.streak=0;sfx.groan();S.shake=6;pop(LABEL[out],bx,by-34,'#ff6b6b',30);
+    if(out==='saved')setTimeout(()=>{if(S.phase==='reveal')fly({x:clamp(bx+rnd(-90,90),40,960),y:GY+rnd(70,120)},18,1,()=>{})},120);
+    if(S.mode==='match')S.lives--;
+    queue(2500,()=>S.mode==='match'&&S.lives<=0?gameOver():startAttack(false));
+  }
+  const word=ok?`<b class="ok">${LABEL[out]}${LABEL[out].endsWith('!')?'':'.'}</b>`:`<b class="no">${LABEL[out]}</b>`;
+  const off=err===0?'spot on':`off by ${err}°`;
+  setStatus('RESULT','res',`${word} You kicked ${v}°, the answer was ${trueA}° (${cls(trueA)}), ${off}. <span style="color:var(--mute)">Enter to continue.</span>`);
+  S.phase='reveal';hud();
+}
+function queue(ms,fn){S.advanceAt=S.now+ms+(S.mode==='training'?900:0);S.next=fn}
+function advance(){if(S.phase!=='reveal'||S.now-S.reveal.t<350)return;S.advanceAt=0;const f=S.next;S.next=null;f&&f()}
+
+/* ---------- effects ---------- */
+function pop(txt,x,y,col,size){S.pops.push({txt,x:clamp(x,90,910),y:clamp(y,60,620),col,size,life:0,max:1.5})}
+function confetti(x,y){const cols=['#e0283f','#ffffff','#ffd23f','#3a7bff'];for(let i=0;i<140;i++){const a=rnd(Math.PI*.1,Math.PI*.9),sp=rnd(180,520);S.parts.push({x,y:y+10,vx:Math.cos(a)*sp*(Math.random()<.5?-1:1),vy:Math.sin(a)*sp*.6-120,r:rnd(0,6),vr:rnd(-9,9),c:cols[i%4],life:0,max:rnd(1.4,2.4)})}}
+
+/* ---------- UI glue ---------- */
+function setAngle(a){S.angle=clamp(a,0,180);rng.value=S.angle;if(document.activeElement!==num||num.value==='')num.value=S.angle;else if(+num.value!==S.angle)num.value=S.angle;aimFollow()}
+function aimFollow(){if((S.phase==='aim-pass'||S.phase==='aim-shot')&&S.carrier)behind(S.carrier,S.V,90)}
+function nudge(d){if(S.phase!=='aim-pass'&&S.phase!=='aim-shot')return;setAngle(Math.round(S.angle)+d)}
+function setStatus(tag,klass,html){const t=$('tag');t.textContent=tag;t.className='tag'+(klass?' '+klass:'');$('status').innerHTML=html}
+function controlsOn(on){kickBtn.disabled=!on;rng.disabled=!on;num.disabled=!on;$('dec').disabled=!on;$('inc').disabled=!on;if(on&&$('menu').hidden&&(document.activeElement===document.body||!document.activeElement)&&matchMedia('(pointer:fine)').matches)num.focus({preventScroll:true})}
+function hud(){
+  $('hName').textContent=S.name||'-';$('hScore').textContent=S.score.toLocaleString();
+  $('hStreak').textContent=S.streak>1?`${S.streak} ×${(1+Math.min(S.streak-1,8)*.25).toFixed(2).replace(/0$/,'')}`:String(S.streak);
+  $('hLives').textContent=S.mode==='training'?'∞':'●'.repeat(Math.max(0,S.lives))+'○'.repeat(Math.max(0,3-S.lives));
+  $('hLevel').textContent=S.level;$('hDiff').textContent=DIFFS[S.diff].name;
+}
+function bestKey(){return 'geosoccer-best-'+S.diff}
+function getBest(k){try{return +localStorage.getItem(k)||0}catch(e){return 0}}
+function setBest(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function showBestLine(){const d=document.querySelector('input[name=diff]:checked').value;const b=getBest('geosoccer-best-'+d);$('bestLine').textContent=b?`Best Match score on ${DIFFS[d].name}: ${b.toLocaleString()}`:'Tip: start on Rookie, then drop the scaffolding.'}
+
+function begin(){
+  audio();
+  S.score=0;S.lives=3;S.level=1;S.streak=0;S.bestStreak=0;S.goals=0;S.log=[];S.pops=[];S.parts=[];
+  $('menu').hidden=true;$('over').hidden=true;S.phase='aim-pass';startAttack(true);
+  setTimeout(()=>num.focus({preventScroll:true}),50);
+}
+function showMenu(){S.phase='menu';S.advanceAt=0;$('over').hidden=true;$('menu').hidden=false;controlsOn(false);setStatus('PASS','','Choose a mode and difficulty to kick off.');showBestLine();setTimeout(()=>$('pname').focus(),30)}
+
+function gameOver(){
+  S.phase='over';controlsOn(false);
+  const L=S.log,n=L.length,ok=L.filter(x=>x.ok).length,avg=a=>a.length?a.reduce((s,x)=>s+x.err,0)/a.length:0;
+  const ac=L.filter(x=>x.trueA<90),ob=L.filter(x=>x.trueA>90),bias=n?L.reduce((s,x)=>s+(x.v-x.trueA),0)/n:0;
+  let isBest=false;if(S.mode==='match'){const b=getBest(bestKey());if(S.score>b&&S.score>0){setBest(bestKey(),S.score);isBest=true}}
+  const tips=[];
+  if(n<4)tips.push('Take a few more kicks for a clearer picture of your angle sense.');
+  else{
+    if(Math.abs(bias)>=1.5)tips.push(bias>0?`Your guesses run high by about ${bias.toFixed(1)}° on average. Your kicks drift anticlockwise, too far left.`:`Your guesses run low by about ${(-bias).toFixed(1)}° on average. Your kicks drift clockwise, too far right.`);
+    if(ac.length>=2&&ob.length>=2){const da=avg(ac),dob=avg(ob);
+      if(dob-da>=1.5)tips.push(`Obtuse angles (over 90°) cost you more: ${dob.toFixed(1)}° average error, against ${da.toFixed(1)}° on acute ones. Try reading them as 180° minus the angle on the left side.`);
+      else if(da-dob>=1.5)tips.push(`Acute angles (under 90°) cost you more: ${da.toFixed(1)}° average error, against ${dob.toFixed(1)}° on obtuse ones. Compare each one with 45° first.`);
+      else tips.push('Your accuracy is even across acute and obtuse angles. Try a harder tier.');}
+  }
+  const maxE=Math.max(DIFFS[S.diff].tol*2,avg(ac),avg(ob),1);
+  const bar=(lab,a)=>`<div class="bar"><span>${lab} (${a.length})</span><i><u style="width:${a.length?Math.max(4,100*avg(a)/maxE):0}%"></u></i><span>${a.length?avg(a).toFixed(1)+'°':'-'}</span></div>`;
+  const rows=L.slice(-10).map((x,i)=>`<tr><td>${x.kind==='pass'?'Pass':'Shot'}</td><td>${x.trueA}°</td><td>${x.v}°</td><td>${x.err}°</td><td class="${x.ok?'y':'n'}">${LABEL[x.out]}</td></tr>`).join('');
+  $('overCard').innerHTML=`
+    <h1>${S.mode==='match'?'Full <span>time</span>':'Session <span>report</span>'}</h1>
+    <div class="sub">${esc(S.name)} · ${DIFFS[S.diff].name} · ${S.score.toLocaleString()} points${isBest?'<span class="newbest">NEW BEST</span>':''}</div>
+    <div class="stats">
+      <div class="stat"><b>${S.goals}</b><small>Goals</small></div>
+      <div class="stat"><b>${ok}/${n}</b><small>Kicks on target</small></div>
+      <div class="stat"><b>${avg(L).toFixed(1)}°</b><small>Average error</small></div>
+      <div class="stat"><b>${S.bestStreak}</b><small>Best streak</small></div>
+    </div>
+    <h3>Average error by angle type</h3>
+    <div class="bars">${bar('Acute',ac)}${bar('Obtuse',ob)}</div>
+    ${tips.map(t=>`<div class="insight">${t}</div>`).join('')}
+    ${n?`<h3>Last ${Math.min(10,n)} kicks</h3><div class="scroll"><table><thead><tr><th>Kick</th><th>Answer</th><th>You</th><th>Off</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}
+    <div class="row2"><button class="go" id="again">PLAY AGAIN</button><button class="go alt" id="toMenu">SETTINGS</button></div>`;
+  $('over').hidden=false;$('again').onclick=begin;$('toMenu').onclick=showMenu;setTimeout(()=>$('again').focus(),30);
+  if(S.mode==='match')sfx.whistle();
+}
+
+/* ---------- update ---------- */
+function update(dt){
+  const k=1-Math.exp(-dt*7);
+  
+  const kp=S.keeper;
+  if(S.phase==='aim-shot'||S.phase==='aim-pass'||S.phase==='menu'){kp.tx=kp.home+Math.sin(S.now/520)*8}
+  [S.A,S.T,...S.defs].forEach(e=>{e.x+=(e.tx-e.x)*k;e.y+=(e.ty-e.y)*k});
+  const kk=1-Math.exp(-dt*(kp.dive?13:6));kp.x+=(kp.tx-kp.x)*kk;kp.y+=(kp.ty-kp.y)*kk;
+  const b=S.ball;
+  if(S.flight){
+    const f=S.flight,p=Math.min(1,(S.now-f.t0)/f.dur),e=1-Math.pow(1-p,1.7);
+    b.x=f.from.x+(f.to.x-f.from.x)*e;b.y=f.from.y+(f.to.y-f.from.y)*e;b.h=f.hmax*Math.sin(Math.PI*p);b.spin+=dt*(1-p)*22;
+    b.trail.push({x:b.x,y:b.y-b.h});if(b.trail.length>16)b.trail.shift();
+    if(p>=1){S.flight=null;b.h=0;f.done&&f.done()}
+  }else{
+    if(b.trail.length)b.trail.shift();
+    if(S.phase==='aim-pass'||S.phase==='aim-shot'||S.phase==='menu'){b.x+=(S.V.x-b.x)*k;b.y+=(S.V.y-b.y)*k}
+  }
+  [S.A,S.T,kp,...S.defs].forEach(e=>{e.face=Math.atan2(b.y-e.y,b.x-e.x)});
+  kp.dive*=Math.exp(-dt*1.2);if(Math.abs(kp.dive)<.02)kp.dive=0;
+  S.pops.forEach(p=>{p.life+=dt;p.y-=dt*28});S.pops=S.pops.filter(p=>p.life<p.max);
+  S.parts.forEach(p=>{p.life+=dt;p.vy+=380*dt;p.vx*=.99;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt});S.parts=S.parts.filter(p=>p.life<p.max&&p.y<H+20);
+  S.shake*=Math.exp(-dt*7);
+  if(S.advanceAt&&S.now>=S.advanceAt)advance();
+}
+
+/* ---------- drawing ---------- */
+function drawGoal(){
+  const rp=S.ripple,age=rp?(S.now-rp.t)/1000:9,amp=age<2.2?13*Math.exp(-age*2)*Math.cos(age*14):0;
+  const push=(x,y)=>amp?amp*Math.exp(-((x-rp.x)**2)/(2*45*45))*((GY-y)/(GY-NB)*.6+.4):0;
+  ctx.fillStyle='rgba(0,0,0,.28)';ctx.fillRect(GL+4,NB+4,GR-GL,GY-NB);
+  ctx.fillStyle='rgba(235,245,240,.08)';ctx.fillRect(GL,NB,GR-GL,GY-NB);
+  ctx.strokeStyle='rgba(255,255,255,.42)';ctx.lineWidth=1;
+  for(let y=NB;y<=GY;y+=7){ctx.beginPath();for(let x=GL;x<=GR;x+=5){const yy=y-push(x,y);x===GL?ctx.moveTo(x,yy):ctx.lineTo(x,yy)}ctx.stroke()}
+  for(let x=GL;x<=GR;x+=9){ctx.beginPath();ctx.moveTo(x,GY);ctx.lineTo(x,NB-push(x,NB));ctx.stroke()}
+  ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(GL,NB);ctx.lineTo(GR,NB);ctx.stroke();
+  ctx.strokeStyle='rgba(0,0,0,.35)';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(GL+3,GY+4);ctx.lineTo(GR+3,GY+4);ctx.stroke();
+  const bar=ctx.createLinearGradient(0,GY-3,0,GY+3);bar.addColorStop(0,'#ffffff');bar.addColorStop(1,'#c9d3cc');
+  ctx.strokeStyle=bar;ctx.lineWidth=6;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(GL,GY);ctx.lineTo(GR,GY);ctx.stroke();
+  ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(GL,GY);ctx.lineTo(GL,NB);ctx.moveTo(GR,GY);ctx.lineTo(GR,NB);ctx.stroke();ctx.lineCap='butt';
+}
+function text(t,x,y,size,col,weight=700,align='center'){ctx.font=`${weight} ${size}px "Barlow Condensed",sans-serif`;ctx.textAlign=align;ctx.textBaseline='middle';ctx.lineWidth=Math.max(3,size/6);ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineJoin='round';ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y)}
+function drawProtractor(V,cfg){
+  const R=138;ctx.save();ctx.translate(V.x,V.y);
+  if(cfg.ticks){
+    ctx.beginPath();ctx.moveTo(R,0);ctx.arc(0,0,R,0,-Math.PI,true);ctx.closePath();
+    const g=ctx.createRadialGradient(0,0,20,0,0,R);g.addColorStop(0,'rgba(255,255,255,.02)');g.addColorStop(1,'rgba(255,255,255,.13)');ctx.fillStyle=g;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.beginPath();ctx.arc(0,0,R-30,0,-Math.PI,true);ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1;ctx.stroke();
+    for(let d=0;d<=180;d+=cfg.ticks===90?90:5){
+      if(cfg.ticks===10&&d%10)continue;
+      const len=d%90===0?18:d%10===0?11:6,c=Math.cos(rad(d)),s=-Math.sin(rad(d));
+      ctx.beginPath();ctx.moveTo(c*R,s*R);ctx.lineTo(c*(R-len),s*(R-len));ctx.strokeStyle=d%90===0?'rgba(255,255,255,.95)':'rgba(255,255,255,.65)';ctx.lineWidth=d%90===0?2:1.2;ctx.stroke();
+      if(cfg.labels&&d%cfg.labels===0){ctx.font='700 12px "Barlow Condensed",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='rgba(255,255,255,.92)';ctx.fillText(d,c*(R-27),s*(R-27)+(d===0||d===180?-8:0))}
+    }
+  }
+  if(!cfg.ticks){ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(46,0);ctx.stroke();text('0°',60,0,13,'rgba(255,255,255,.8)')}
+  ctx.restore();
+}
+function arrowRay(V,a,from,to,col,dash,w){const u=dir(a);ctx.save();ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;if(dash)ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(V.x+u.x*from,V.y+u.y*from);ctx.lineTo(V.x+u.x*to,V.y+u.y*to);ctx.stroke();ctx.setLineDash([]);
+  const tx=V.x+u.x*to,ty=V.y+u.y*to,n={x:-u.y,y:u.x};ctx.beginPath();ctx.moveTo(tx+u.x*10,ty+u.y*10);ctx.lineTo(tx+n.x*6,ty+n.y*6);ctx.lineTo(tx-n.x*6,ty-n.y*6);ctx.fill();ctx.restore()}
+function sector(V,r,a0,a1,fill){ctx.beginPath();ctx.moveTo(V.x,V.y);ctx.arc(V.x,V.y,r,-rad(a0),-rad(a1),a1>a0);ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+function arcLine(V,r,a0,a1,col,w,dash){ctx.save();ctx.beginPath();ctx.arc(V.x,V.y,r,-rad(a0),-rad(a1),a1>a0);ctx.strokeStyle=col;ctx.lineWidth=w;if(dash)ctx.setLineDash(dash);ctx.stroke();ctx.restore()}
+function drawAim(V,a){sector(V,34,0,a,'rgba(255,210,63,.22)');arcLine(V,34,0,a,'#ffd23f',2);arrowRay(V,a,14,300,'rgba(255,210,63,.95)',[10,7],2.5)}
+function drawReveal(r){
+  const V=r.V;
+  sector(V,170,r.trueA,r.v,r.ok?'rgba(94,224,138,.28)':'rgba(255,90,90,.3)');
+  arcLine(V,58,0,r.trueA,'#ffffff',2.5);arcLine(V,86,0,r.v,'#ffd23f',2.5);
+  ctx.save();ctx.strokeStyle='rgba(255,255,255,.95)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(V.x,V.y);ctx.lineTo(r.tgt.x,r.tgt.y);ctx.stroke();ctx.restore();
+  const yu=dir(r.v),yl=Math.min(220,Math.max(110,dist(V,r.tgt)*.7));ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(V.x,V.y);ctx.lineTo(V.x+yu.x*yl,V.y+yu.y*yl);ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(V.x,V.y);ctx.lineTo(V.x+100,V.y);ctx.stroke();
+  const close=Math.abs(r.v-r.trueA)<14,ta=rad(r.trueA/2),ya=rad(r.v/2);
+  text(r.trueA+'°',V.x+Math.cos(ta)*76,V.y-Math.sin(ta)*76,19,'#ffffff',800);
+  text(r.v+'°',V.x+Math.cos(ya)*(close?118:106),V.y-Math.sin(ya)*(close?118:106),19,'#ffd23f',800);
+}
+function drawPlayer(e,kit,dark,numb,hair){
+  ctx.save();ctx.translate(e.x,e.y);
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(5,7,17,11,0,0,7);ctx.fill();
+  ctx.rotate(e.face+Math.PI/2);
+  const st=Math.abs(e.dive||0)*12;
+  ctx.fillStyle=dark;[-1,1].forEach(s=>{ctx.beginPath();ctx.arc(s*(15+st),1-st*.4,5,0,7);ctx.fill()});
+  const g=ctx.createRadialGradient(-4,-4,2,0,0,18);g.addColorStop(0,kit[0]);g.addColorStop(1,kit[1]);
+  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,0,16,11,0,0,7);ctx.fill();ctx.strokeStyle=dark;ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle=kit[2];ctx.font='800 9px "Barlow Condensed",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(numb,0,6.5);
+  ctx.fillStyle=hair;ctx.beginPath();ctx.arc(0,-3,6.5,0,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.18)';ctx.beginPath();ctx.arc(-2,-5,2.5,0,7);ctx.fill();
+  ctx.restore();
+}
+const HOME=['#ff5a6c','#c81d33','#ffffff'],AWAY=['#4766d8','#1a2c78','#ffffff'],GK=['#d9f56b','#8fbf1f','#1b2a05'];
+function drawBall(){
+  const b=S.ball,r=BR*(1+b.h/90);
+  b.trail.forEach((p,i)=>{ctx.fillStyle=`rgba(255,255,255,${i/b.trail.length*.28})`;ctx.beginPath();ctx.arc(p.x,p.y,r*(i/b.trail.length)*.9,0,7);ctx.fill()});
+  ctx.fillStyle=`rgba(0,0,0,${.35-b.h/200})`;ctx.beginPath();ctx.ellipse(b.x+2+b.h*.35,b.y+3+b.h*.45,7,4.5,0,0,7);ctx.fill();
+  const x=b.x,y=b.y-b.h;ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.clip();
+  const g=ctx.createRadialGradient(x-r*.4,y-r*.4,1,x,y,r);g.addColorStop(0,'#fff');g.addColorStop(1,'#c3ccc6');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
+  ctx.fillStyle='#1d2420';const pent=(cx,cy,s,rot)=>{ctx.beginPath();for(let i=0;i<5;i++){const a=rot+i*Math.PI*2/5;ctx.lineTo(cx+Math.cos(a)*s,cy+Math.sin(a)*s)}ctx.fill()};
+  pent(x+Math.cos(b.spin)*r*.15,y+Math.sin(b.spin)*r*.15,r*.36,b.spin);
+  for(let i=0;i<5;i++){const a=b.spin+i*Math.PI*2/5;pent(x+Math.cos(a)*r*.95,y+Math.sin(a)*r*.95,r*.33,a)}
+  ctx.restore();ctx.strokeStyle='rgba(0,0,0,.35)';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.stroke();
+}
+function ring(x,y,col,label){const p=Math.sin(S.now/220)*3;ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(x,y,24+p,0,7);ctx.stroke();ctx.globalAlpha=.35;ctx.beginPath();ctx.arc(x,y,32+p*1.6,0,7);ctx.stroke();ctx.globalAlpha=1;
+  if(label){ctx.font='800 14px "Barlow Condensed",sans-serif';const w=ctx.measureText(label).width+16;ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(x-w/2,y-58,w,22,6);ctx.fill();ctx.fillStyle='#10200f';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y-47)}}
+function draw(){
+  const cfg=DIFFS[S.diff];
+  ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
+  if(S.shake>.3)ctx.translate(rnd(-S.shake,S.shake),rnd(-S.shake,S.shake));
+  ctx.drawImage(pitch,0,0,W,H);
+  drawGoal();
+  const aiming=S.phase==='aim-pass'||S.phase==='aim-shot'||S.phase==='menu';
+  if(aiming)drawProtractor(S.V,S.phase==='menu'?DIFFS.rookie:cfg);
+  if(S.reveal&&(S.phase==='reveal'||S.phase==='over'))drawReveal(S.reveal);
+  if(S.phase==='aim-pass'||S.phase==='menu')ring(S.Tspot.x,S.Tspot.y,'#ffffff',S.phase==='menu'?null:'PASS HERE');
+  if(S.phase==='aim-shot'&&S.target){const t=S.target,p=Math.sin(S.now/200)*.5+.5;ctx.fillStyle=`rgba(255,210,63,${.25+p*.25})`;ctx.beginPath();ctx.arc(t.x,t.y-14,14,0,7);ctx.fill();ctx.strokeStyle='#ffd23f';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(t.x,t.y-14,14+p*4,0,7);ctx.stroke();text('TARGET',t.x,t.y+22,14,'#ffd23f',800)}
+  const ents=[...S.defs.map((e,i)=>[e,AWAY,'#0e1840',String(i+2),'#1a120c']),[S.A,HOME,'#7a0f1e','8','#2b1d14'],[S.T,HOME,'#7a0f1e','9','#3a2414'],[S.keeper,GK,'#4d6b0b','1','#2b1d14']];
+  ents.sort((a,b)=>a[0].y-b[0].y).forEach(([e,k,d,n,h])=>drawPlayer(e,k,d,n,h));
+  drawBall();
+  if(aiming&&S.phase!=='menu'){const V=S.V,y=V.y+34>H-14?V.y-130:V.y+34;ctx.fillStyle='rgba(4,14,8,.78)';ctx.beginPath();ctx.roundRect(V.x-34,y-15,68,30,8);ctx.fill();text(Math.round(S.angle)+'°',V.x,y+1,24,'#ffd23f',800)}
+  S.pops.forEach(p=>{const a=Math.min(1,(p.max-p.life)*2.5),s=p.size*(1+Math.max(0,.25-p.life)*2);ctx.globalAlpha=a;text(p.txt,p.x,p.y,s,p.col,800);ctx.globalAlpha=1});
+  S.parts.forEach(p=>{ctx.save();ctx.globalAlpha=Math.min(1,(p.max-p.life)*2);ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.c;ctx.fillRect(-4,-2,8,4);ctx.restore()});
+}
+
+/* ---------- loop & sizing ---------- */
+function fit(){const r=stage.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);scale=r.width/W;cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr)}
+const ro=new ResizeObserver(fit);ro.observe(stage);fit();
+let last=performance.now();
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;S.now=t;update(dt);draw();requestAnimationFrame(loop)}
+
+/* ---------- events ---------- */
+rng.addEventListener('input',()=>setAngle(+rng.value));
+num.addEventListener('input',()=>{const v=Math.round(parseFloat(num.value));if(Number.isFinite(v)&&v>=0&&v<=180){S.angle=v;rng.value=v;aimFollow()}});
+$('dec').onclick=()=>nudge(-1);$('inc').onclick=()=>nudge(1);
+kickBtn.onclick=kick;
+cv.addEventListener('click',()=>{if(S.phase==='reveal')advance()});
+document.addEventListener('keydown',e=>{
+  if(!$('menu').hidden||!$('over').hidden)return;
+  const ae=document.activeElement,typing=ae===num||ae===rng;
+  if(e.key==='Enter'){if(S.phase==='reveal'){e.preventDefault();advance()}else if(S.phase.startsWith('aim')){e.preventDefault();kick()}return}
+  if(e.key===' '&&S.phase==='reveal'){e.preventDefault();advance();return}
+  if(typing)return;
+  const step=e.shiftKey?10:1;
+  if(e.key==='ArrowUp'||e.key==='ArrowLeft'){e.preventDefault();nudge(step)}
+  if(e.key==='ArrowDown'||e.key==='ArrowRight'){e.preventDefault();nudge(-step)}
+});
+$('menuForm').addEventListener('submit',e=>{
+  e.preventDefault();const n=$('pname').value.trim();
+  if(!n){$('nameErr').textContent='Please enter your name to kick off.';$('pname').focus();return}
+  $('nameErr').textContent='';S.name=n;
+  S.mode=document.querySelector('input[name=mode]:checked').value;S.diff=document.querySelector('input[name=diff]:checked').value;begin();
+});
+document.querySelectorAll('input[name=diff]').forEach(r=>r.addEventListener('change',showBestLine));
+$('mute').onclick=()=>{S.muted=!S.muted;$('mute').textContent=S.muted?'Sound off':'Sound on';$('mute').setAttribute('aria-pressed',S.muted)};
+$('quit').onclick=()=>{if(S.phase==='menu'||S.phase==='over')return;S.advanceAt=0;S.flight=null;S.log.length?gameOver():showMenu()};
+$('yr').textContent=new Date().getFullYear();
+
+/* ---------- boot: attract mode behind the menu ---------- */
+startAttack(true);showMenu();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
